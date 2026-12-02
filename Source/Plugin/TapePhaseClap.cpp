@@ -110,6 +110,9 @@ float fromPlain (int i, double plain)
     return (float) v;
 }
 
+// Readouts never show minus zero (it would read back as plus zero)
+inline double noNegZero (double x, double step) { return std::fabs (x) < 0.5 * step ? 0.0 : x; }
+
 // Display text. The panel's readout takes it as the 10.8.5 build shows it (it
 // adds its own units); hosts get the unit too.
 void formatValue (int i, float v, char* buf, size_t size, bool withUnit)
@@ -117,21 +120,24 @@ void formatValue (int i, float v, char* buf, size_t size, bool withUnit)
     switch (kParamKind[i])
     {
         case kPauseSw:    std::snprintf (buf, size, "%s", isOn (v) ? "Pause" : "Play"); break;
-        case kSpeedPct:   std::snprintf (buf, size, withUnit ? "%+.2f %%" : "%+.2f", speedPct (v)); break;
+        case kSpeedPct:   std::snprintf (buf, size, withUnit ? "%+.2f %%" : "%+.2f", noNegZero (speedPct (v), 0.01)); break;
         case kKnob:       std::snprintf (buf, size, "%.1f", v * 10.0); break;
-        case kOffsetMs:   std::snprintf (buf, size, withUnit ? "%+.1f ms" : "%+.1f", offsetMs (v)); break;
+        case kOffsetMs:   std::snprintf (buf, size, withUnit ? "%+.1f ms" : "%+.1f", noNegZero (offsetMs (v), 0.1)); break;
         case kBalanceSel:
-            if (std::fabs (v - 0.5f) < 0.005f) std::snprintf (buf, size, "A = B");
-            else if (v < 0.5f) std::snprintf (buf, size, "A %.0f", (0.5 - v) * 200.0);
-            else               std::snprintf (buf, size, "B %.0f", (v - 0.5) * 200.0);
+        {
+            const int pct = (int) std::floor (std::fabs (v - 0.5) * 200.0 + 0.5);    // rounded, so the text reads back
+            if (pct == 0)      std::snprintf (buf, size, "A = B");
+            else if (v < 0.5f) std::snprintf (buf, size, "A %d", pct);
+            else               std::snprintf (buf, size, "B %d", pct);
+        }
             break;
         case kPolaritySw: std::snprintf (buf, size, "%s", isOn (v) ? "Invert" : "Normal"); break;
         case kTrigger:    std::snprintf (buf, size, "%s", isOn (v) ? "Release" : "-"); break;
         case kEndSel:     std::snprintf (buf, size, "%s", kEndNames[endIndex (v)]); break;
         case kSwitch:     std::snprintf (buf, size, "%s", isOn (v) ? "On" : "Off"); break;
         case kBypassSw:   std::snprintf (buf, size, "%s", isOn (v) ? "Bypass" : "In"); break;
-        case kDb12:       std::snprintf (buf, size, withUnit ? "%+.1f dB" : "%+.1f", (v * 2.0 - 1.0) * kInputRangeDb); break;
-        case kDb24:       std::snprintf (buf, size, withUnit ? "%+.1f dB" : "%+.1f", (v * 2.0 - 1.0) * kOutputRangeDb); break;
+        case kDb12:       std::snprintf (buf, size, withUnit ? "%+.1f dB" : "%+.1f", noNegZero ((v * 2.0 - 1.0) * kInputRangeDb, 0.1)); break;
+        case kDb24:       std::snprintf (buf, size, withUnit ? "%+.1f dB" : "%+.1f", noNegZero ((v * 2.0 - 1.0) * kOutputRangeDb, 0.1)); break;
         default:          if (size) buf[0] = 0; break;
     }
 }
@@ -681,7 +687,7 @@ private:
         char line[96];
         for (int i = 0; i < kNumParams; ++i)
         {
-            const float v = i == kRelease ? 0.0f : s->getParam (i);   // RELEASE is momentary
+            const float v = s->getParam (i);
             std::snprintf (line, sizeof (line), "%d %.7f\n", i, (double) v);
             text += line;
         }
@@ -720,7 +726,7 @@ private:
             const double v = std::strtod (q, &end);
             if (end == q) break;
             q = end;
-            if (idx < 0 || idx >= kNumParams || idx == kRelease || ! (v == v)) continue;
+            if (idx < 0 || idx >= kNumParams || ! (v == v)) continue;
             const float f = fromPlain ((int) idx, toPlain ((int) idx, (float) (v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v))));   // state holds internal 0..1 values
             s->values[idx].store (f);
             if (s->active) s->queue ((int) idx, kMsgValueQuiet, f);

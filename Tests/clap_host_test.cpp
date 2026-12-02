@@ -185,6 +185,24 @@ int main (int argc, char** argv)
     pp->value_to_text (p, kOutput, 1.0, txt, sizeof (txt));
     check (! std::strcmp (txt, "+24.0 dB"), "Output reads in dB");
     {
+        // every value -> text -> value -> text reads the same (as clap-validator checks)
+        bool rt = true;
+        for (int k = 0; k < kNumParams; ++k)
+        {
+            clap_param_info_t inf; pp->get_info (p, (clap_id) k, &inf);
+            for (int s = 0; s <= 99; ++s)
+            {
+                const double v0 = inf.min_value + (inf.max_value - inf.min_value) * s / 99.0;
+                char t1[64], t2[64]; double v1 = -1;
+                pp->value_to_text (p, (clap_id) k, v0, t1, sizeof (t1));
+                if (! pp->text_to_value (p, (clap_id) k, t1, &v1)) { rt = false; std::printf ("  '%s' does not read back (%s)\n", t1, inf.name); break; }
+                pp->value_to_text (p, (clap_id) k, v1, t2, sizeof (t2));
+                if (std::strcmp (t1, t2)) { rt = false; std::printf ("  %s: '%s' -> '%s'\n", inf.name, t1, t2); break; }
+            }
+        }
+        check (rt, "text round trips for every parameter");
+    }
+    {
         clap_param_info_t ri; pp->get_info (p, kEnd, &ri);
         check (ri.max_value == 2.0 && (ri.flags & CLAP_PARAM_IS_STEPPED), "At End is a stepped 0..2 switch");
     }
